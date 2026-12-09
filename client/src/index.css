@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-midnight: #080d1b;
+  --color-obsidian: #050505;
+  --color-lavender: #c8b6ff;
+  --color-rose: #ff8fa3;
+  --color-warm: #fff8f5;
+  --color-gold: #d9b77e;
+}
+
+html,
+body {
+  min-height: 100%;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+.night-gradient {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 15%, rgba(200, 182, 255, 0.09), transparent 65%),
+    radial-gradient(ellipse 60% 45% at 80% 75%, rgba(255, 143, 163, 0.06), transparent 60%),
+    radial-gradient(ellipse 70% 60% at 20% 85%, rgba(217, 183, 126, 0.05), transparent 60%),
+    linear-gradient(180deg, #080d1b 0%, #060913 50%, #050505 100%);
+}
+
+.glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 248, 245, 0.055) 0%,
+    rgba(200, 182, 255, 0.025) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 248, 245, 0.1);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 248, 245, 0.08);
+}
+
+.text-glow-warm {
+  text-shadow: 0 0 28px rgba(255, 248, 245, 0.18);
+}
+
+.text-glow-rose {
+  text-shadow: 0 0 32px rgba(255, 143, 163, 0.28);
+}
+
+.text-glow-gold {
+  text-shadow: 0 0 28px rgba(217, 183, 126, 0.25);
+}
+
+.luminous-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(217, 183, 126, 0.45) 50%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  .animate-aurora-slow,
+  .animate-pulse-soft,
+  .animate-float-slow {
+    animation: none !important;
+  }
+}

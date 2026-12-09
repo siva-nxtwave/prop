@@ -1,0 +1,16 @@
+{
+  "name": "a-little-world-made-just-for-you",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Standalone frontend React + Vite + Tailwind + Framer Motion + GSAP digital love letter with a completely neutral entrance gate.",
+  "scripts": {
+    "install:all": "npm install --prefix client",
+    "dev": "npm run dev --prefix client",
+    "build": "npm run build --prefix client",
+    "preview": "npm run preview --prefix client",
+    "test": "npm test --prefix client"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
