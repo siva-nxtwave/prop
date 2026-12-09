@@ -6,11 +6,10 @@ Because the entire experience is **100% frontend** (no backend server or databas
 
 ## Vercel (Recommended)
 
+A root [vercel.json](./vercel.json) is included, so deploying from the repository root works automatically without changing Root Directory settings:
+
 1. Push this repository to GitHub/GitLab/Bitbucket.
-2. Import the repository in **Vercel**:
-   - **Root Directory**: `client`
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
+2. Import the repository in **Vercel** (keep Root Directory as `.` — `vercel.json` automatically runs `npm install --prefix client`, `npm run build --prefix client`, and serves `client/dist`).
 3. Optional Environment Variables in Vercel (if you prefer configuring via env instead of editing `client/src/config/letterConfig.js`):
    - `VITE_ACCEPTED_NAME` (e.g. `Siva`)
    - `VITE_DISPLAY_NAME` (e.g. `Siva`)
