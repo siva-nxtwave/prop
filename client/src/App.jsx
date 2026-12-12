@@ -12,6 +12,8 @@ import StarfieldBackground from './components/StarfieldBackground';
 import StorySection from './components/StorySection';
 import { letterConfig } from './config/letterConfig';
 import {
+  getActiveUsername,
+  getExperienceForUser,
   isSessionUnlocked,
   resetLetterSession,
   verifyVisitorName,
@@ -21,10 +23,11 @@ const CHAPTER_IDS = ['welcome', 'story', 'emotions', 'proposal', 'choice'];
 
 export default function App() {
   const [unlocked, setUnlocked] = useState(() => isSessionUnlocked());
+  const [activeUsername, setActiveUsername] = useState(() => getActiveUsername());
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [activeSection, setActiveSection] = useState('welcome');
 
-  const experience = letterConfig.experience;
+  const experience = getExperienceForUser(activeUsername);
   const gateConfig = letterConfig.neutralGate;
 
   // Keep page title, theme color, and background completely neutral until unlocked
@@ -78,6 +81,7 @@ export default function App() {
   const handleVerifyName = (enteredName) => {
     const result = verifyVisitorName(enteredName);
     if (result.verified) {
+      setActiveUsername(result.username || result.experience.displayName);
       setUnlocked(true);
       setActiveSection('welcome');
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -89,6 +93,7 @@ export default function App() {
     ambientAudio.stop();
     setSoundEnabled(false);
     resetLetterSession();
+    setActiveUsername('');
     setActiveSection('welcome');
     setUnlocked(false);
     window.scrollTo({ top: 0, behavior: 'auto' });

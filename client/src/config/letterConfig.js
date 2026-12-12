@@ -1,12 +1,34 @@
-const acceptedName = (import.meta.env?.VITE_ACCEPTED_NAME || 'Siva').trim();
+// Manually add the usernames that are allowed to access the website
+export const ALLOWED_USERNAMES = ['Siva', 'Karthikeyan'];
+
+function parseAcceptedNames(rawValue) {
+  if (Array.isArray(rawValue)) {
+    return rawValue.map((name) => String(name).trim()).filter(Boolean);
+  }
+  if (typeof rawValue === 'string') {
+    return rawValue
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+const envAcceptedNames = parseAcceptedNames(
+  import.meta.env?.VITE_ACCEPTED_NAMES || import.meta.env?.VITE_ACCEPTED_NAME
+);
+const manualAcceptedNames = parseAcceptedNames(ALLOWED_USERNAMES);
+const acceptedNames =
+  envAcceptedNames.length > 0 ? envAcceptedNames : manualAcceptedNames;
+
 const displayName = (
   import.meta.env?.VITE_DISPLAY_NAME ||
-  acceptedName ||
+  acceptedNames[0] ||
   'Siva'
 ).trim();
 
 export const letterConfig = {
-  acceptedName,
+  acceptedNames,
   displayName,
 
   // Completely neutral entrance shown to anyone visiting the URL
