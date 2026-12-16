@@ -3,6 +3,8 @@ import { letterConfig } from '../config/letterConfig.js';
 const UNLOCK_STORAGE_KEY = 'site_access_unlocked';
 const ACTIVE_USER_STORAGE_KEY = 'site_access_username';
 
+let activeSessionUsername = '';
+
 export function normalizeName(value) {
   if (typeof value !== 'string') return '';
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -57,29 +59,14 @@ export function getExperienceForUser(username) {
 }
 
 export function isSessionUnlocked() {
-  try {
-    return sessionStorage.getItem(UNLOCK_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return Boolean(activeSessionUsername);
 }
 
 export function getActiveUsername(acceptedNames = letterConfig.acceptedNames) {
-  try {
-    if (sessionStorage.getItem(UNLOCK_STORAGE_KEY) !== 'true') {
-      return '';
-    }
-    const storedName = sessionStorage.getItem(ACTIVE_USER_STORAGE_KEY);
-    if (!storedName) {
-      return letterConfig.experience.displayName;
-    }
-    return (
-      findAcceptedName(storedName, acceptedNames) ||
-      letterConfig.experience.displayName
-    );
-  } catch {
+  if (!activeSessionUsername) {
     return '';
   }
+  return findAcceptedName(activeSessionUsername, acceptedNames) || '';
 }
 
 export function verifyVisitorName(
@@ -88,12 +75,7 @@ export function verifyVisitorName(
 ) {
   const matchedName = findAcceptedName(enteredName, acceptedNames);
   if (matchedName) {
-    try {
-      sessionStorage.setItem(UNLOCK_STORAGE_KEY, 'true');
-      sessionStorage.setItem(ACTIVE_USER_STORAGE_KEY, matchedName);
-    } catch {
-      // Ignore private browsing storage limits
-    }
+    activeSessionUsername = matchedName;
     return {
       verified: true,
       username: matchedName,
@@ -108,6 +90,7 @@ export function verifyVisitorName(
 }
 
 export function resetLetterSession() {
+  activeSessionUsername = '';
   try {
     sessionStorage.removeItem(UNLOCK_STORAGE_KEY);
     sessionStorage.removeItem(ACTIVE_USER_STORAGE_KEY);

@@ -69,9 +69,12 @@ describe('Frontend Name Gate & Letter Configuration', () => {
     assert.equal(acceptedFromList.experience.displayName, 'Priya');
   });
 
-  it('persists and resets the logged-in username in sessionStorage', () => {
+  it('keeps unlock state in memory only and clears any stored session on reset', () => {
     const previousStorage = globalThis.sessionStorage;
-    globalThis.sessionStorage = createStorageMock();
+    const mockStorage = createStorageMock();
+    mockStorage.setItem('site_access_unlocked', 'true');
+    mockStorage.setItem('site_access_username', 'Priya');
+    globalThis.sessionStorage = mockStorage;
 
     try {
       const result = verifyVisitorName('  priya ', ['Siva', 'Priya']);
@@ -86,6 +89,8 @@ describe('Frontend Name Gate & Letter Configuration', () => {
       resetLetterSession();
       assert.equal(isSessionUnlocked(), false);
       assert.equal(getActiveUsername(['Siva', 'Priya']), '');
+      assert.equal(mockStorage.getItem('site_access_unlocked'), null);
+      assert.equal(mockStorage.getItem('site_access_username'), null);
     } finally {
       if (previousStorage === undefined) {
         delete globalThis.sessionStorage;

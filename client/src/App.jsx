@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ambientAudio } from './audio/ambientAudio';
 import AmbientControls from './components/AmbientControls';
 import ChoiceSection from './components/ChoiceSection';
@@ -12,9 +12,7 @@ import StarfieldBackground from './components/StarfieldBackground';
 import StorySection from './components/StorySection';
 import { letterConfig } from './config/letterConfig';
 import {
-  getActiveUsername,
   getExperienceForUser,
-  isSessionUnlocked,
   resetLetterSession,
   verifyVisitorName,
 } from './services/letterAccess';
@@ -22,13 +20,23 @@ import {
 const CHAPTER_IDS = ['welcome', 'story', 'emotions', 'proposal', 'choice'];
 
 export default function App() {
-  const [unlocked, setUnlocked] = useState(() => isSessionUnlocked());
-  const [activeUsername, setActiveUsername] = useState(() => getActiveUsername());
+  const [unlocked, setUnlocked] = useState(false);
+  const [activeUsername, setActiveUsername] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [activeSection, setActiveSection] = useState('welcome');
 
   const experience = getExperienceForUser(activeUsername);
   const gateConfig = letterConfig.neutralGate;
+
+  const lockWebsite = useCallback(() => {
+    ambientAudio.stop();
+    setSoundEnabled(false);
+    resetLetterSession();
+    setActiveUsername('');
+    setActiveSection('welcome');
+    setUnlocked(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
 
   // Keep page title, theme color, and background completely neutral until unlocked
   useEffect(() => {
@@ -40,10 +48,37 @@ export default function App() {
   }, [unlocked, experience.siteTitle, gateConfig.pageTitle]);
 
   useEffect(() => {
+    // Always start locked and clear any leftover session state on load
+    resetLetterSession();
+
+    const handlePopState = () => {
+      lockWebsite();
+    };
+
+    const handlePageShow = (event) => {
+      if (event.persisted) {
+        lockWebsite();
+      }
+    };
+
+    const handlePageLeave = () => {
+      ambientAudio.stop();
+      resetLetterSession();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('pagehide', handlePageLeave);
+    window.addEventListener('beforeunload', handlePageLeave);
+
     return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('pagehide', handlePageLeave);
+      window.removeEventListener('beforeunload', handlePageLeave);
       ambientAudio.stop();
     };
-  }, []);
+  }, [lockWebsite]);
 
   useEffect(() => {
     if (!unlocked) return undefined;
@@ -81,6 +116,9 @@ export default function App() {
   const handleVerifyName = (enteredName) => {
     const result = verifyVisitorName(enteredName);
     if (result.verified) {
+      if (!window.history.state?.letterUnlocked) {
+        window.history.pushState({ letterUnlocked: true }, '');
+      }
       setActiveUsername(result.username || result.experience.displayName);
       setUnlocked(true);
       setActiveSection('welcome');
@@ -90,13 +128,7 @@ export default function App() {
   };
 
   const handleResetGate = () => {
-    ambientAudio.stop();
-    setSoundEnabled(false);
-    resetLetterSession();
-    setActiveUsername('');
-    setActiveSection('welcome');
-    setUnlocked(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    lockWebsite();
   };
 
   const scrollToSection = (sectionId) => {
