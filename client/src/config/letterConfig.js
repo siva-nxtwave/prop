@@ -1,5 +1,5 @@
 // Manually add the usernames that are allowed to access the website
-export const ALLOWED_USERNAMES = ['Karthikeyan', 'AK', 'Sung', 'Jinwoo'];
+export const ALLOWED_USERNAMES = ['Jinwoo', 'Hinata'];
 
 function parseAcceptedNames(rawValue) {
   if (Array.isArray(rawValue)) {
