@@ -51,10 +51,11 @@ describe('Frontend Name Gate & Letter Configuration', () => {
     assert.equal(rejected.message, letterConfig.neutralGate.rejectionMessage);
     assert.equal(rejected.experience, undefined);
 
-    const accepted = verifyVisitorName('  karthikeyan ');
+    const firstAllowed = ALLOWED_USERNAMES[0];
+    const accepted = verifyVisitorName(`  ${firstAllowed.toUpperCase()} `);
     assert.equal(accepted.verified, true);
-    assert.equal(accepted.username, 'Karthikeyan');
-    assert.equal(accepted.experience.displayName, 'Karthikeyan');
+    assert.equal(accepted.username, firstAllowed);
+    assert.equal(accepted.experience.displayName, firstAllowed);
     assert.equal(accepted.experience.siteTitle, 'A Little World Made Just for You');
     assert.equal(
       accepted.experience.welcome.subheadline,

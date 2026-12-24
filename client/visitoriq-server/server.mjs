@@ -22,7 +22,7 @@ const SESSION_SECRET =
   process.env.VISITORIQ_SESSION_SECRET ||
   crypto.randomBytes(32).toString('hex');
 const DEFAULT_ALLOWED_USERS = (
-  process.env.VISITORIQ_ALLOWED_USERS || 'Karthikeyan,AK,Sung'
+  process.env.VISITORIQ_ALLOWED_USERS || 'Jinwoo,Hinata'
 )
   .split(',')
   .map((u) => u.trim())
