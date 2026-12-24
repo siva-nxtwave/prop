@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+visitoriq-server/data/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store

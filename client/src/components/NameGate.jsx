@@ -20,7 +20,7 @@ export default function NameGate({ gateConfig, onSubmitName }) {
   };
 
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-4 py-12 font-sans text-slate-900">
+    <main className="flex min-h-[100dvh] flex-col items-center justify-center bg-slate-50 px-4 py-12 font-sans text-slate-900">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
         <h1 className="text-xl font-semibold tracking-tight text-slate-900">
           {gateConfig.heading}
@@ -59,7 +59,7 @@ export default function NameGate({ gateConfig, onSubmitName }) {
 
           <button
             type="submit"
-            className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+            className="min-h-[44px] w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
           >
             {gateConfig.buttonLabel}
           </button>

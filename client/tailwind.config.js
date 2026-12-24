@@ -4,16 +4,27 @@ export default {
   theme: {
     extend: {
       colors: {
+        base: 'rgb(var(--bg-base) / <alpha-value>)',
+        elevated: 'rgb(var(--bg-elevated) / <alpha-value>)',
+        surface: 'rgb(var(--bg-surface) / <alpha-value>)',
+        warm: 'rgb(var(--text-primary) / <alpha-value>)',
+        muted: 'rgb(var(--text-muted) / <alpha-value>)',
+        gold: 'rgb(var(--accent-primary) / <alpha-value>)',
+        rose: 'rgb(var(--accent-secondary) / <alpha-value>)',
+        lavender: 'rgb(var(--accent-tertiary) / <alpha-value>)',
         midnight: '#080D1B',
         obsidian: '#050505',
-        lavender: '#C8B6FF',
-        rose: '#FF8FA3',
-        warm: '#FFF8F5',
-        gold: '#D9B77E',
       },
       fontFamily: {
-        serif: ['"Cormorant Garamond"', 'Georgia', 'Cambria', 'serif'],
-        sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+        serif: [
+          '"Cormorant Garamond"',
+          '"Playfair Display"',
+          'Georgia',
+          'Cambria',
+          'serif',
+        ],
+        display: ['"Playfair Display"', '"Cormorant Garamond"', 'Georgia', 'serif'],
+        sans: ['"Plus Jakarta Sans"', '"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
       },
       animation: {
         'aurora-slow': 'auroraDrift 18s ease-in-out infinite alternate',

@@ -1,16 +1,15 @@
 import { useEffect, useRef } from 'react';
+import { getThemeById } from '../config/themes';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 
-const STAR_COLORS = [
-  '255, 248, 245', // warm white
-  '200, 182, 255', // soft lavender
-  '217, 183, 126', // subtle gold
-  '255, 143, 163', // rose pink
-];
-
-export default function StarfieldBackground({ intensity = 'calm' }) {
+export default function StarfieldBackground({
+  intensity = 'calm',
+  themeId = 'moonlight',
+}) {
   const canvasRef = useRef(null);
   const reducedMotion = usePrefersReducedMotion();
+  const activeTheme = getThemeById(themeId);
+  const isStarlit = themeId === 'starlit-dreams';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,37 +23,35 @@ export default function StarfieldBackground({ intensity = 'calm' }) {
     let height = window.innerHeight;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const palette = activeTheme.particleColors;
 
-    const starCount =
-      intensity === 'radiant'
-        ? Math.min(160, Math.floor((width * height) / 9500))
-        : Math.min(115, Math.floor((width * height) / 13000));
+    const starCount = isStarlit
+      ? Math.min(165, Math.floor((width * height) / 9000))
+      : intensity === 'radiant'
+        ? Math.min(145, Math.floor((width * height) / 10000))
+        : Math.min(105, Math.floor((width * height) / 13500));
 
-    const particleCount = intensity === 'radiant' ? 28 : 18;
+    const particleCount = intensity === 'radiant' ? 24 : 16;
 
-    const stars = Array.from({ length: starCount }, () => ({
+    const stars = Array.from({ length: starCount }, (_, idx) => ({
       x: Math.random(),
       y: Math.random(),
-      radius: Math.random() * 1.35 + 0.35,
-      baseAlpha: Math.random() * 0.6 + 0.2,
-      twinkleSpeed: Math.random() * 0.015 + 0.005,
+      radius: Math.random() * 1.3 + 0.35,
+      baseAlpha: Math.random() * 0.55 + 0.18,
+      twinkleSpeed: Math.random() * 0.014 + 0.005,
       phase: Math.random() * Math.PI * 2,
-      color: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
+      constellationNode: isStarlit && idx < 22,
+      color: palette[Math.floor(Math.random() * palette.length)],
     }));
 
     const particles = Array.from({ length: particleCount }, () => ({
       x: Math.random(),
       y: Math.random(),
-      radius: Math.random() * 2.2 + 1.1,
-      vx: (Math.random() - 0.5) * 0.00018,
-      vy: -(Math.random() * 0.00022 + 0.00008),
-      alpha: Math.random() * 0.25 + 0.08,
-      color:
-        Math.random() > 0.45
-          ? '200, 182, 255'
-          : Math.random() > 0.5
-            ? '255, 143, 163'
-            : '217, 183, 126',
+      radius: Math.random() * 2.1 + 1.0,
+      vx: (Math.random() - 0.5) * 0.00016,
+      vy: -(Math.random() * 0.00018 + 0.00006),
+      alpha: Math.random() * 0.22 + 0.07,
+      color: palette[Math.floor(Math.random() * palette.length)],
     }));
 
     const resize = () => {
@@ -76,11 +73,32 @@ export default function StarfieldBackground({ intensity = 'calm' }) {
       ctx.clearRect(0, 0, width, height);
       tick += 1;
 
+      if (isStarlit) {
+        const nodes = stars.filter((s) => s.constellationNode);
+        const maxDist = Math.min(width, height) * 0.22;
+        ctx.lineWidth = 0.6;
+        for (let i = 0; i < nodes.length; i += 1) {
+          for (let j = i + 1; j < nodes.length; j += 1) {
+            const dx = (nodes[i].x - nodes[j].x) * width;
+            const dy = (nodes[i].y - nodes[j].y) * height;
+            const dist = Math.hypot(dx, dy);
+            if (dist < maxDist) {
+              const lineAlpha = (1 - dist / maxDist) * 0.14;
+              ctx.beginPath();
+              ctx.moveTo(nodes[i].x * width, nodes[i].y * height);
+              ctx.lineTo(nodes[j].x * width, nodes[j].y * height);
+              ctx.strokeStyle = `rgba(167, 139, 250, ${lineAlpha})`;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
       for (const star of stars) {
         const twinkle = reducedMotion
           ? 0
-          : Math.sin(tick * star.twinkleSpeed + star.phase) * 0.28;
-        const alpha = Math.max(0.08, Math.min(0.95, star.baseAlpha + twinkle));
+          : Math.sin(tick * star.twinkleSpeed + star.phase) * 0.24;
+        const alpha = Math.max(0.05, Math.min(0.92, star.baseAlpha + twinkle));
 
         ctx.beginPath();
         ctx.arc(star.x * width, star.y * height, star.radius, 0, Math.PI * 2);
@@ -130,26 +148,25 @@ export default function StarfieldBackground({ intensity = 'calm' }) {
         window.cancelAnimationFrame(animationFrameId);
       }
     };
-  }, [intensity, reducedMotion]);
+  }, [intensity, reducedMotion, activeTheme, isStarlit]);
 
   return (
     <div
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden night-gradient"
       aria-hidden="true"
     >
-      {/* Subtle atmospheric nebula glows */}
-      <div className="animate-aurora-slow absolute -top-32 left-1/2 h-[34rem] w-[42rem] -translate-x-1/2 rounded-full bg-lavender/[0.06] blur-[120px]" />
-      <div className="animate-aurora-slow absolute bottom-[-10rem] left-[-6rem] h-[26rem] w-[26rem] rounded-full bg-rose/[0.045] blur-[110px]" />
-      <div className="animate-aurora-slow absolute right-[-6rem] top-1/3 h-[24rem] w-[24rem] rounded-full bg-gold/[0.04] blur-[110px]" />
+      <div className="animate-aurora-slow absolute -top-32 left-1/2 h-[34rem] w-[42rem] -translate-x-1/2 rounded-full bg-gold/[0.07] blur-[125px]" />
+      <div className="animate-aurora-slow absolute bottom-[-10rem] left-[-6rem] h-[26rem] w-[26rem] rounded-full bg-rose/[0.055] blur-[110px]" />
+      <div className="animate-aurora-slow absolute right-[-6rem] top-1/3 h-[24rem] w-[24rem] rounded-full bg-lavender/[0.05] blur-[110px]" />
 
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
-      {/* Subtle vignette */}
+      <div className="film-grain absolute inset-0" />
+
       <div
         className="absolute inset-0"
         style={{
-          background:
-            'radial-gradient(circle at center, transparent 52%, rgba(5, 5, 5, 0.72) 100%)',
+          background: `radial-gradient(circle at center, transparent 54%, ${activeTheme.vignetteColor} 100%)`,
         }}
       />
     </div>

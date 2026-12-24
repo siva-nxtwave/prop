@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ambientAudio } from './audio/ambientAudio';
 import AmbientControls from './components/AmbientControls';
 import ChoiceSection from './components/ChoiceSection';
@@ -8,47 +8,90 @@ import EmotionsSection from './components/EmotionsSection';
 import NameGate from './components/NameGate';
 import ProgressRail from './components/ProgressRail';
 import ProposalReveal from './components/ProposalReveal';
+import ScrollProgressBar from './components/ScrollProgressBar';
 import StarfieldBackground from './components/StarfieldBackground';
 import StorySection from './components/StorySection';
 import { letterConfig } from './config/letterConfig';
+import {
+  getThemeById,
+  loadSavedThemeId,
+  saveThemeId,
+} from './config/themes';
 import {
   getExperienceForUser,
   resetLetterSession,
   verifyVisitorName,
 } from './services/letterAccess';
+import {
+  resetVisitorSessionTracking,
+  setActiveVisitorUsername,
+  trackButtonClick,
+  trackSectionViewOnce,
+  trackVisitorEvent,
+} from './services/visitorIq';
+
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 
 const CHAPTER_IDS = ['welcome', 'story', 'emotions', 'proposal', 'choice'];
 
+function isAdminPath() {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.pathname === '/admin' ||
+    window.location.pathname.startsWith('/admin/')
+  );
+}
+
 export default function App() {
+  const [adminRoute] = useState(() => isAdminPath());
   const [unlocked, setUnlocked] = useState(false);
   const [activeUsername, setActiveUsername] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [activeSection, setActiveSection] = useState('welcome');
+  const [themeId, setThemeId] = useState(() => loadSavedThemeId());
 
   const experience = getExperienceForUser(activeUsername);
   const gateConfig = letterConfig.neutralGate;
+  const activeTheme = getThemeById(themeId);
 
   const lockWebsite = useCallback(() => {
     ambientAudio.stop();
     setSoundEnabled(false);
     resetLetterSession();
+    resetVisitorSessionTracking();
     setActiveUsername('');
     setActiveSection('welcome');
     setUnlocked(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  // Keep page title, theme color, and background completely neutral until unlocked
   useEffect(() => {
+    if (adminRoute) return;
+    document.documentElement.setAttribute('data-theme', themeId);
+    saveThemeId(themeId);
+  }, [themeId, adminRoute]);
+
+  useEffect(() => {
+    if (adminRoute) return;
     document.title = unlocked ? experience.siteTitle : gateConfig.pageTitle;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute('content', unlocked ? '#080D1B' : '#f8fafc');
+      themeMeta.setAttribute(
+        'content',
+        unlocked ? activeTheme.themeMetaColor : '#f8fafc'
+      );
     }
-  }, [unlocked, experience.siteTitle, gateConfig.pageTitle]);
+  }, [
+    adminRoute,
+    unlocked,
+    experience.siteTitle,
+    gateConfig.pageTitle,
+    activeTheme.themeMetaColor,
+  ]);
 
   useEffect(() => {
-    // Always start locked and clear any leftover session state on load
+    if (adminRoute) return undefined;
+
     resetLetterSession();
 
     const handlePopState = () => {
@@ -62,6 +105,7 @@ export default function App() {
     };
 
     const handlePageLeave = () => {
+      trackVisitorEvent('session_end', {}, { beacon: true });
       ambientAudio.stop();
       resetLetterSession();
     };
@@ -78,10 +122,12 @@ export default function App() {
       window.removeEventListener('beforeunload', handlePageLeave);
       ambientAudio.stop();
     };
-  }, [lockWebsite]);
+  }, [adminRoute, lockWebsite]);
 
   useEffect(() => {
-    if (!unlocked) return undefined;
+    if (adminRoute || !unlocked) return undefined;
+
+    trackSectionViewOnce('welcome');
 
     const observers = [];
     for (const id of CHAPTER_IDS) {
@@ -93,6 +139,7 @@ export default function App() {
           for (const entry of entries) {
             if (entry.isIntersecting) {
               setActiveSection(id);
+              trackSectionViewOnce(id);
             }
           }
         },
@@ -106,20 +153,57 @@ export default function App() {
     return () => {
       observers.forEach((obs) => obs.disconnect());
     };
-  }, [unlocked]);
+  }, [adminRoute, unlocked]);
+
+  if (adminRoute) {
+    return (
+      <Suspense
+        fallback={
+          <main className="flex min-h-[100dvh] items-center justify-center bg-[#07080d] text-xs text-zinc-400">
+            Loading...
+          </main>
+        }
+      >
+        <AdminDashboard />
+      </Suspense>
+    );
+  }
 
   const handleToggleSound = async () => {
     const playing = await ambientAudio.toggle();
     setSoundEnabled(playing);
+    trackButtonClick(playing ? 'Music On' : 'Music Off', { section: activeSection });
+  };
+
+  const handleSelectTheme = (nextThemeId) => {
+    setThemeId(nextThemeId);
+    const chosen = getThemeById(nextThemeId);
+    trackVisitorEvent('theme_select', { theme: nextThemeId });
+    trackButtonClick(`Theme: ${chosen.name}`, { section: activeSection });
   };
 
   const handleVerifyName = (enteredName) => {
     const result = verifyVisitorName(enteredName);
     if (result.verified) {
+      const loggedUser = result.username || result.experience.displayName;
       if (!window.history.state?.letterUnlocked) {
         window.history.pushState({ letterUnlocked: true }, '');
       }
-      setActiveUsername(result.username || result.experience.displayName);
+      resetVisitorSessionTracking();
+      setActiveVisitorUsername(loggedUser);
+      trackVisitorEvent('login', { username: loggedUser }, { username: loggedUser });
+      trackVisitorEvent('page_view', { page: 'letter' }, { username: loggedUser });
+
+      ambientAudio
+        .start()
+        .then((playing) => {
+          setSoundEnabled(playing);
+        })
+        .catch(() => {
+          setSoundEnabled(false);
+        });
+
+      setActiveUsername(loggedUser);
       setUnlocked(true);
       setActiveSection('welcome');
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -128,10 +212,17 @@ export default function App() {
   };
 
   const handleResetGate = () => {
+    trackButtonClick('Lock', { section: activeSection });
     lockWebsite();
   };
 
-  const scrollToSection = (sectionId) => {
+  const scrollToSection = (sectionId, buttonLabel = '', fromSection = '') => {
+    if (buttonLabel) {
+      trackButtonClick(buttonLabel, {
+        from: fromSection || activeSection,
+        to: sectionId,
+      });
+    }
     const target = document.getElementById(sectionId);
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -144,9 +235,12 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-[100dvh] bg-obsidian text-warm selection:bg-rose/30 selection:text-warm">
+      <div className="relative min-h-[100dvh] bg-base text-warm transition-colors duration-700 selection:bg-rose/30 selection:text-warm">
+        <ScrollProgressBar />
+
         <StarfieldBackground
           intensity={activeSection === 'proposal' ? 'radiant' : 'calm'}
+          themeId={themeId}
         />
 
         <AmbientControls
@@ -154,6 +248,8 @@ export default function App() {
           onToggleSound={handleToggleSound}
           isUnlocked
           onResetGate={handleResetGate}
+          themeId={themeId}
+          onSelectTheme={handleSelectTheme}
         />
 
         <AnimatePresence mode="wait">
@@ -162,43 +258,65 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 1.0, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 pb-20 lg:pb-12"
+            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+            className="relative z-10 pb-24 lg:pb-12"
           >
             <ProgressRail
               activeSection={activeSection}
-              onNavigate={scrollToSection}
+              onNavigate={(sectionId) =>
+                scrollToSection(sectionId, `Nav: ${sectionId}`, activeSection)
+              }
             />
 
             <main>
               <CinematicWelcome
                 displayName={experience.displayName}
                 welcome={experience.welcome}
-                onContinue={() => scrollToSection('story')}
+                onContinue={() =>
+                  scrollToSection('story', experience.welcome.continueLabel, 'welcome')
+                }
               />
 
               <StorySection
                 story={experience.story}
-                onNextSection={() => scrollToSection('emotions')}
+                onNextSection={() =>
+                  scrollToSection('emotions', 'Things left unspoken', 'story')
+                }
               />
 
               <EmotionsSection
                 emotions={experience.emotions}
-                onNextSection={() => scrollToSection('proposal')}
+                onNextSection={() =>
+                  scrollToSection('proposal', 'One honest question', 'emotions')
+                }
               />
 
               <ProposalReveal
                 proposal={experience.proposal}
-                onNextSection={() => scrollToSection('choice')}
+                onNextSection={() =>
+                  scrollToSection('choice', 'Your choice', 'proposal')
+                }
               />
 
               <ChoiceSection
                 choice={experience.choice}
-                onRevisitTop={() => scrollToSection('welcome')}
+                onRevisitTop={() =>
+                  scrollToSection('welcome', 'Read from the beginning', 'choice')
+                }
+                onOptionsDisplayed={() =>
+                  trackVisitorEvent('response_options_displayed')
+                }
+                onSelectResponse={(option) =>
+                  trackVisitorEvent('response_select', { response: option })
+                }
+                onButtonClick={(label, meta) => trackButtonClick(label, meta)}
+                onContactClick={(channel) =>
+                  trackVisitorEvent('contact_click', { channel })
+                }
               />
             </main>
 
-            <footer className="relative z-10 pb-8 text-center text-[11px] uppercase tracking-[0.2em] text-warm/30">
+            <footer className="relative z-10 pb-10 text-center text-[11px] uppercase tracking-[0.2em] text-warm/40">
               {experience.siteTitle}
             </footer>
           </motion.div>

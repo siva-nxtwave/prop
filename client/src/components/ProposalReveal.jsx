@@ -2,6 +2,7 @@ import gsap from 'gsap';
 import { ArrowDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import MagneticButton from './MagneticButton';
 
 const PETALS = [
   { left: '8%', delay: '0s', duration: '14s', size: 16, rotate: 18 },
@@ -118,7 +119,7 @@ export default function ProposalReveal({ proposal, onNextSection }) {
         <div className="relative h-24 w-24 sm:h-32 sm:w-32">
           <div className="animate-pulse-soft absolute -inset-10 rounded-full bg-warm/10 blur-2xl" />
           <div className="absolute inset-0 rounded-full bg-gradient-to-br from-warm via-warm/80 to-gold/40 opacity-85 shadow-[0_0_65px_rgba(255,248,245,0.35)]" />
-          <div className="absolute right-2 top-1.5 h-20 w-20 rounded-full bg-midnight/35 blur-[2px] sm:h-28 sm:w-28" />
+          <div className="absolute right-2 top-1.5 h-20 w-20 rounded-full bg-base/45 blur-[2px] sm:h-28 sm:w-28" />
         </div>
       </div>
 
@@ -143,7 +144,7 @@ export default function ProposalReveal({ proposal, onNextSection }) {
             >
               <path
                 d="M12 2C7.5 6.2 4 10.6 5.2 15.6C6.2 19.7 9.6 21.8 12 22C14.4 21.8 17.8 19.7 18.8 15.6C20 10.6 16.5 6.2 12 2Z"
-                fill="rgba(255, 143, 163, 0.34)"
+                fill="rgb(var(--accent-secondary) / 0.28)"
               />
             </svg>
           ))}
@@ -192,9 +193,9 @@ export default function ProposalReveal({ proposal, onNextSection }) {
                 x2="100%"
                 y2="100%"
               >
-                <stop offset="0%" stopColor="#C8B6FF" />
-                <stop offset="50%" stopColor="#FF8FA3" />
-                <stop offset="100%" stopColor="#D9B77E" />
+                <stop offset="0%" stopColor="rgb(var(--accent-tertiary))" />
+                <stop offset="50%" stopColor="rgb(var(--accent-secondary))" />
+                <stop offset="100%" stopColor="rgb(var(--accent-primary))" />
               </linearGradient>
             </defs>
             <path
@@ -231,7 +232,7 @@ export default function ProposalReveal({ proposal, onNextSection }) {
 
         <div
           ref={reassuranceRef}
-          className="max-w-xl space-y-3.5 text-base leading-relaxed text-warm/78 sm:text-lg"
+          className="max-w-xl space-y-3.5 text-base leading-relaxed text-warm/80 sm:text-lg"
         >
           {reassurance.map((line, index) => (
             <p key={index}>{line}</p>
@@ -239,14 +240,13 @@ export default function ProposalReveal({ proposal, onNextSection }) {
         </div>
 
         <div ref={ctaRef} className="mt-12">
-          <button
-            type="button"
+          <MagneticButton
             onClick={onNextSection}
-            className="group inline-flex items-center gap-2.5 rounded-full border border-gold/35 bg-gold/[0.08] px-7 py-3.5 text-xs font-medium uppercase tracking-[0.2em] text-warm shadow-[0_0_32px_rgba(217,183,126,0.16)] transition hover:border-gold/60 hover:bg-gold/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60"
+            className="group inline-flex min-h-[46px] items-center gap-2.5 rounded-full border border-gold/35 bg-gold/[0.08] px-7 py-3.5 text-xs font-medium uppercase tracking-[0.2em] text-warm shadow-[0_0_32px_rgba(217,183,126,0.16)] transition hover:border-gold/60 hover:bg-gold/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/60"
           >
             <span>Your choice</span>
             <ArrowDown className="h-3.5 w-3.5 text-gold transition-transform duration-300 group-hover:translate-y-0.5" />
-          </button>
+          </MagneticButton>
         </div>
       </div>
     </section>

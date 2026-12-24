@@ -97,8 +97,13 @@ export const letterConfig = {
         'Whatever your answer, thank you for taking the time to read my little story.',
       acceptLabel: "I'd like to talk to you ❤️",
       timeLabel: 'I need some time.',
+      declineLabel: 'Not interested',
       timeResponse:
+        "That's okay. Take all the time you need. There's no pressure, no expectations. Whenever you're comfortable, I'd be happy to talk. Until then, take care.",
+      timeLegacyResponse:
         "That's completely okay. Take your time. Thank you for listening to my feelings. ❤️",
+      declineResponse:
+        'Thank you for being honest. I completely respect your feelings and wish you all the best.',
       whatsappNumber: (
         import.meta.env?.VITE_WHATSAPP_NUMBER || '919360478741'
       ).trim(),
