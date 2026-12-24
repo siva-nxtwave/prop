@@ -176,6 +176,14 @@ export function createVisitorIqHandler({
       return sendJson(res, 200, { ok: true });
     }
 
+    if (method === 'GET' && pathname === '/api/visitoriq/user-state') {
+      const username = reqUrl.searchParams.get('username') || '';
+      return sendJson(res, 200, {
+        lock: activeStore.getUserLockStatus(username),
+        messages: activeStore.getLiveMessagesForUser(username),
+      });
+    }
+
     if (method === 'POST' && pathname === '/api/visitoriq/events') {
       try {
         const body = await readJsonBody(req);
@@ -283,11 +291,62 @@ export function createVisitorIqHandler({
         });
       }
 
+      if (method === 'POST' && pathname.startsWith('/api/visitoriq/admin/users/')) {
+        const rest = pathname.slice('/api/visitoriq/admin/users/'.length);
+        if (rest.endsWith('/lock')) {
+          const targetUser = decodeURIComponent(rest.slice(0, -'/lock'.length));
+          try {
+            const body = await readJsonBody(req);
+            const result = activeStore.setUserLock(targetUser, body || {});
+            if (!result.ok) {
+              return sendJson(res, 400, { error: result.error });
+            }
+            return sendJson(res, 200, result);
+          } catch (err) {
+            return sendJson(res, err.status || 400, { error: err.message });
+          }
+        }
+        if (rest.endsWith('/unlock')) {
+          const targetUser = decodeURIComponent(rest.slice(0, -'/unlock'.length));
+          const result = activeStore.unlockUser(targetUser);
+          if (!result.ok) {
+            return sendJson(res, 400, { error: result.error });
+          }
+          return sendJson(res, 200, result);
+        }
+      }
+
       if (method === 'GET' && pathname.startsWith('/api/visitoriq/admin/users/')) {
         const targetUser = decodeURIComponent(
           pathname.slice('/api/visitoriq/admin/users/'.length)
         );
         return sendJson(res, 200, activeStore.getUserDetails(targetUser, filters));
+      }
+
+      if (method === 'GET' && pathname === '/api/visitoriq/admin/messages') {
+        return sendJson(res, 200, {
+          messages: activeStore.listLiveMessages(),
+        });
+      }
+
+      if (method === 'POST' && pathname === '/api/visitoriq/admin/messages') {
+        try {
+          const body = await readJsonBody(req);
+          const result = activeStore.sendLiveMessage(body || {});
+          if (!result.ok) {
+            return sendJson(res, 400, { error: result.error });
+          }
+          return sendJson(res, 201, result);
+        } catch (err) {
+          return sendJson(res, err.status || 400, { error: err.message });
+        }
+      }
+
+      if (method === 'DELETE' && pathname.startsWith('/api/visitoriq/admin/messages/')) {
+        const messageId = decodeURIComponent(
+          pathname.slice('/api/visitoriq/admin/messages/'.length)
+        );
+        return sendJson(res, 200, activeStore.deleteLiveMessage(messageId));
       }
 
       if (method === 'GET' && pathname === '/api/visitoriq/admin/overview') {

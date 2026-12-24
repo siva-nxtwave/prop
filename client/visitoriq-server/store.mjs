@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const ALLOWED_EVENT_TYPES = new Set([
   'login',
+  'invalid_login',
   'page_view',
   'section_view',
   'button_click',
@@ -102,6 +103,20 @@ export function createVisitorStore(dbFilePath) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS user_locks (
+      username_key TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      locked_until_utc TEXT,
+      reason TEXT NOT NULL DEFAULT '',
+      updated_at_utc TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS live_messages (
+      id TEXT PRIMARY KEY,
+      target_username TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at_utc TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_live_messages_target ON live_messages(target_username);
   `);
 
   // Safe schema migration for existing SQLite databases missing username column
@@ -162,8 +177,10 @@ export function createVisitorStore(dbFilePath) {
 
     const metadata = sanitizeMetadata(rawEvent?.metadata);
     const username =
-      sanitizeString(rawEvent?.username, 64) ||
-      sanitizeString(metadata?.username, 64);
+      eventType === 'invalid_login'
+        ? ''
+        : sanitizeString(rawEvent?.username, 64) ||
+          sanitizeString(metadata?.username, 64);
 
     const parsedDate = rawEvent?.timestamp ? new Date(rawEvent.timestamp) : new Date();
     const timestamp = Number.isNaN(parsedDate.getTime())
@@ -309,6 +326,7 @@ export function createVisitorStore(dbFilePath) {
   function buildAnalyticsFromEvents(matching) {
     const pageViews = matching.filter((e) => e.eventType === 'page_view');
     const logins = matching.filter((e) => e.eventType === 'login');
+    const invalidLoginEvents = matching.filter((e) => e.eventType === 'invalid_login');
     const uniqueSessions = new Set(matching.map((e) => e.sessionId));
     const returningSessionsSet = new Set();
 
@@ -521,9 +539,36 @@ export function createVisitorStore(dbFilePath) {
       }))
       .sort((a, b) => Date.parse(b.startedAtUtc) - Date.parse(a.startedAtUtc));
 
+    const invalidUsernameCounts = new Map();
+    const invalidLoginAttempts = invalidLoginEvents
+      .map((evt) => {
+        const attemptedUsername =
+          sanitizeString(evt.metadata?.attemptedUsername, 80) || '(empty)';
+        invalidUsernameCounts.set(
+          attemptedUsername,
+          (invalidUsernameCounts.get(attemptedUsername) || 0) + 1
+        );
+        return {
+          id: evt.id,
+          attemptedUsername,
+          timestamp: evt.timestamp,
+          device: formatDeviceLabel(evt.environment?.deviceCategory),
+          browser: evt.environment?.browserFamily || 'Other',
+          os: evt.environment?.osFamily || 'Other',
+          screen: evt.environment?.screenDimensions || '0x0',
+          location:
+            evt.city && evt.city !== 'Unknown'
+              ? `${evt.city}, ${evt.country || 'Unknown'}`
+              : evt.country || 'Unknown',
+          source: evt.environment?.trafficSource || 'Direct',
+        };
+      })
+      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+
     return {
       summary: {
         totalLogins: logins.length,
+        invalidLoginCount: invalidLoginAttempts.length,
         lastLoginUtc,
         firstLoginUtc,
         totalPageViews: pageViews.length,
@@ -544,6 +589,8 @@ export function createVisitorStore(dbFilePath) {
       buttonsClicked: Array.from(buttonDetails.values()).sort(
         (a, b) => b.count - a.count
       ),
+      invalidLoginAttempts,
+      invalidUsernames: countMapToSortedArray(invalidUsernameCounts),
       responses,
       themes: countMapToSortedArray(themeCounts),
       devices: tallySessionAttr(sessionDevice),
@@ -591,6 +638,7 @@ export function createVisitorStore(dbFilePath) {
     return orderedNames.map((username) => {
       const userEvents = filterEvents({ username });
       const analytics = buildAnalyticsFromEvents(userEvents);
+      const lockStatus = getUserLockStatus(username);
       return {
         username,
         hasLoggedIn: userEvents.length > 0,
@@ -602,6 +650,7 @@ export function createVisitorStore(dbFilePath) {
         devices: analytics.devices,
         pagesVisitedCount: analytics.pagesVisited.length,
         buttonsClickedCount: analytics.summary.buttonClicks,
+        lockStatus,
       };
     });
   }
@@ -612,9 +661,143 @@ export function createVisitorStore(dbFilePath) {
     const analytics = buildAnalyticsFromEvents(events);
     return {
       username: cleanUser,
+      lockStatus: getUserLockStatus(cleanUser),
       ...analytics,
       timeline: events,
     };
+  }
+
+  function getUserLockStatus(username) {
+    const cleanUser = sanitizeString(username, 64);
+    if (!cleanUser) {
+      return { locked: false, lockedUntilUtc: null, remainingSeconds: 0, reason: '' };
+    }
+    const key = cleanUser.toLowerCase();
+    const row = db
+      .prepare(`SELECT * FROM user_locks WHERE username_key = ?`)
+      .get(key);
+    if (!row) {
+      return { locked: false, lockedUntilUtc: null, remainingSeconds: 0, reason: '' };
+    }
+
+    if (row.locked_until_utc) {
+      const expiresMs = Date.parse(row.locked_until_utc);
+      if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+        db.prepare(`DELETE FROM user_locks WHERE username_key = ?`).run(key);
+        return { locked: false, lockedUntilUtc: null, remainingSeconds: 0, reason: '' };
+      }
+      return {
+        locked: true,
+        lockedUntilUtc: row.locked_until_utc,
+        remainingSeconds: Math.max(1, Math.ceil((expiresMs - Date.now()) / 1000)),
+        reason: row.reason || '',
+      };
+    }
+
+    return {
+      locked: true,
+      lockedUntilUtc: null,
+      remainingSeconds: null,
+      reason: row.reason || '',
+    };
+  }
+
+  function setUserLock(username, { minutes = null, reason = '' } = {}) {
+    const cleanUser = sanitizeString(username, 64);
+    if (!cleanUser) {
+      return { ok: false, error: 'Missing username' };
+    }
+    const key = cleanUser.toLowerCase();
+    const parsedMinutes =
+      typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0
+        ? Math.min(60 * 24 * 30, minutes)
+        : null;
+    const lockedUntilUtc = parsedMinutes
+      ? new Date(Date.now() + parsedMinutes * 60 * 1000).toISOString()
+      : null;
+    const cleanReason = sanitizeString(reason, 200);
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT OR REPLACE INTO user_locks (
+        username_key, username, locked_until_utc, reason, updated_at_utc
+      ) VALUES (?, ?, ?, ?, ?)
+    `).run(key, cleanUser, lockedUntilUtc, cleanReason, nowIso);
+
+    return { ok: true, lockStatus: getUserLockStatus(cleanUser) };
+  }
+
+  function unlockUser(username) {
+    const cleanUser = sanitizeString(username, 64);
+    if (!cleanUser) return { ok: false, error: 'Missing username' };
+    db.prepare(`DELETE FROM user_locks WHERE username_key = ?`).run(
+      cleanUser.toLowerCase()
+    );
+    return { ok: true, lockStatus: getUserLockStatus(cleanUser) };
+  }
+
+  function sendLiveMessage({ targetUsername = '*', message = '' } = {}) {
+    const cleanTarget = sanitizeString(targetUsername, 64) || '*';
+    const cleanMsg = sanitizeString(message, 400);
+    if (!cleanMsg) {
+      return { ok: false, error: 'Message cannot be empty' };
+    }
+    const id = crypto.randomUUID();
+    const createdAtUtc = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO live_messages (id, target_username, message, created_at_utc)
+      VALUES (?, ?, ?, ?)
+    `).run(id, cleanTarget, cleanMsg, createdAtUtc);
+    return {
+      ok: true,
+      liveMessage: {
+        id,
+        targetUsername: cleanTarget,
+        message: cleanMsg,
+        createdAtUtc,
+      },
+    };
+  }
+
+  function getLiveMessagesForUser(username) {
+    const cleanUser = sanitizeString(username, 64);
+    const rows = cleanUser
+      ? db
+          .prepare(
+            `SELECT * FROM live_messages WHERE target_username = '*' OR LOWER(target_username) = LOWER(?) ORDER BY created_at_utc DESC LIMIT 20`
+          )
+          .all(cleanUser)
+      : db
+          .prepare(
+            `SELECT * FROM live_messages WHERE target_username = '*' ORDER BY created_at_utc DESC LIMIT 20`
+          )
+          .all();
+
+    return rows.map((r) => ({
+      id: r.id,
+      targetUsername: r.target_username,
+      message: r.message,
+      createdAtUtc: r.created_at_utc,
+    }));
+  }
+
+  function listLiveMessages() {
+    const rows = db
+      .prepare(`SELECT * FROM live_messages ORDER BY created_at_utc DESC LIMIT 50`)
+      .all();
+    return rows.map((r) => ({
+      id: r.id,
+      targetUsername: r.target_username,
+      message: r.message,
+      createdAtUtc: r.created_at_utc,
+    }));
+  }
+
+  function deleteLiveMessage(id) {
+    const cleanId = sanitizeString(id, 64);
+    if (!cleanId) return { ok: false };
+    db.prepare(`DELETE FROM live_messages WHERE id = ?`).run(cleanId);
+    return { ok: true };
   }
 
   function getSettings() {
@@ -647,6 +830,13 @@ export function createVisitorStore(dbFilePath) {
     getOverview,
     getUsersList,
     getUserDetails,
+    getUserLockStatus,
+    setUserLock,
+    unlockUser,
+    sendLiveMessage,
+    getLiveMessagesForUser,
+    listLiveMessages,
+    deleteLiveMessage,
     getSettings,
     updateSettings,
     purgeAllEvents,

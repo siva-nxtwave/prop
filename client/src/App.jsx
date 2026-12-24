@@ -1,10 +1,11 @@
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ambientAudio } from './audio/ambientAudio';
 import AmbientControls from './components/AmbientControls';
 import ChoiceSection from './components/ChoiceSection';
 import CinematicWelcome from './components/CinematicWelcome';
 import EmotionsSection from './components/EmotionsSection';
+import LivePopupModal from './components/LivePopupModal';
 import NameGate from './components/NameGate';
 import ProgressRail from './components/ProgressRail';
 import ProposalReveal from './components/ProposalReveal';
@@ -23,6 +24,8 @@ import {
   verifyVisitorName,
 } from './services/letterAccess';
 import {
+  fetchUserState,
+  formatLockMessage,
   resetVisitorSessionTracking,
   setActiveVisitorUsername,
   trackButtonClick,
@@ -33,6 +36,30 @@ import {
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 
 const CHAPTER_IDS = ['welcome', 'story', 'emotions', 'proposal', 'choice'];
+const SEEN_LIVE_MESSAGES_KEY = 'visitor_seen_live_messages';
+
+function loadSeenMessageIds() {
+  try {
+    const raw = window.localStorage.getItem(SEEN_LIVE_MESSAGES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenMessageId(id) {
+  try {
+    const existing = loadSeenMessageIds();
+    existing.add(id);
+    window.localStorage.setItem(
+      SEEN_LIVE_MESSAGES_KEY,
+      JSON.stringify(Array.from(existing).slice(-100))
+    );
+  } catch {
+    // Ignore storage limits
+  }
+}
 
 function isAdminPath() {
   if (typeof window === 'undefined') return false;
@@ -46,21 +73,26 @@ export default function App() {
   const [adminRoute] = useState(() => isAdminPath());
   const [unlocked, setUnlocked] = useState(false);
   const [activeUsername, setActiveUsername] = useState('');
+  const [lockNotice, setLockNotice] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [activeSection, setActiveSection] = useState('welcome');
   const [themeId, setThemeId] = useState(() => loadSavedThemeId());
+  const [activeLiveMessage, setActiveLiveMessage] = useState(null);
+  const seenMessageIdsRef = useRef(loadSeenMessageIds());
 
   const experience = getExperienceForUser(activeUsername);
   const gateConfig = letterConfig.neutralGate;
   const activeTheme = getThemeById(themeId);
 
-  const lockWebsite = useCallback(() => {
+  const lockWebsite = useCallback((noticeMessage = '') => {
     ambientAudio.stop();
     setSoundEnabled(false);
     resetLetterSession();
     resetVisitorSessionTracking();
+    setActiveLiveMessage(null);
     setActiveUsername('');
     setActiveSection('welcome');
+    setLockNotice(typeof noticeMessage === 'string' ? noticeMessage : '');
     setUnlocked(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
@@ -95,12 +127,12 @@ export default function App() {
     resetLetterSession();
 
     const handlePopState = () => {
-      lockWebsite();
+      lockWebsite('');
     };
 
     const handlePageShow = (event) => {
       if (event.persisted) {
-        lockWebsite();
+        lockWebsite('');
       }
     };
 
@@ -155,6 +187,41 @@ export default function App() {
     };
   }, [adminRoute, unlocked]);
 
+  // Live poll for admin user lock & live popup messages
+  useEffect(() => {
+    if (adminRoute || !unlocked || !activeUsername) return undefined;
+
+    let cancelled = false;
+    const syncUserState = async () => {
+      if (document.hidden) return;
+      const state = await fetchUserState(activeUsername);
+      if (cancelled || !state) return;
+
+      if (state.lock?.locked) {
+        lockWebsite(
+          formatLockMessage(state.lock.remainingSeconds, state.lock.reason)
+        );
+        return;
+      }
+
+      if (Array.isArray(state.messages) && state.messages.length > 0) {
+        const unseen = state.messages.find(
+          (msg) => msg?.id && !seenMessageIdsRef.current.has(msg.id)
+        );
+        if (unseen) {
+          setActiveLiveMessage(unseen);
+        }
+      }
+    };
+
+    syncUserState();
+    const intervalId = window.setInterval(syncUserState, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [adminRoute, unlocked, activeUsername, lockWebsite]);
+
   if (adminRoute) {
     return (
       <Suspense
@@ -182,10 +249,33 @@ export default function App() {
     trackButtonClick(`Theme: ${chosen.name}`, { section: activeSection });
   };
 
-  const handleVerifyName = (enteredName) => {
+  const handleDismissLiveMessage = (messageId) => {
+    if (messageId) {
+      seenMessageIdsRef.current.add(messageId);
+      saveSeenMessageId(messageId);
+    }
+    setActiveLiveMessage(null);
+  };
+
+  const handleVerifyName = async (enteredName) => {
     const result = verifyVisitorName(enteredName);
     if (result.verified) {
       const loggedUser = result.username || result.experience.displayName;
+      const liveState = await fetchUserState(loggedUser);
+      if (liveState?.lock?.locked) {
+        resetLetterSession();
+        const msg = formatLockMessage(
+          liveState.lock.remainingSeconds,
+          liveState.lock.reason
+        );
+        trackVisitorEvent(
+          'invalid_login',
+          { attemptedUsername: `${loggedUser} (locked)` },
+          { username: '' }
+        );
+        return { verified: false, message: msg };
+      }
+
       if (!window.history.state?.letterUnlocked) {
         window.history.pushState({ letterUnlocked: true }, '');
       }
@@ -203,17 +293,24 @@ export default function App() {
           setSoundEnabled(false);
         });
 
+      setLockNotice('');
       setActiveUsername(loggedUser);
       setUnlocked(true);
       setActiveSection('welcome');
       window.scrollTo({ top: 0, behavior: 'auto' });
+    } else {
+      trackVisitorEvent(
+        'invalid_login',
+        { attemptedUsername: String(enteredName || '').trim().slice(0, 80) },
+        { username: '' }
+      );
     }
     return result;
   };
 
   const handleResetGate = () => {
     trackButtonClick('Lock', { section: activeSection });
-    lockWebsite();
+    lockWebsite('');
   };
 
   const scrollToSection = (sectionId, buttonLabel = '', fromSection = '') => {
@@ -230,7 +327,13 @@ export default function App() {
   };
 
   if (!unlocked) {
-    return <NameGate gateConfig={gateConfig} onSubmitName={handleVerifyName} />;
+    return (
+      <NameGate
+        gateConfig={gateConfig}
+        onSubmitName={handleVerifyName}
+        lockNotice={lockNotice}
+      />
+    );
   }
 
   return (
@@ -321,6 +424,11 @@ export default function App() {
             </footer>
           </motion.div>
         </AnimatePresence>
+
+        <LivePopupModal
+          messageItem={activeLiveMessage}
+          onDismiss={handleDismissLiveMessage}
+        />
       </div>
     </MotionConfig>
   );

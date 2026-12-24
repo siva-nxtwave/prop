@@ -1,10 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-export default function NameGate({ gateConfig, onSubmitName }) {
+export default function NameGate({
+  gateConfig,
+  onSubmitName,
+  lockNotice = '',
+}) {
   const [name, setName] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState(lockNotice);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (event) => {
+  useEffect(() => {
+    if (lockNotice) {
+      setErrorMessage(lockNotice);
+    }
+  }, [lockNotice]);
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
 
     const trimmed = name.trim();
@@ -13,9 +24,14 @@ export default function NameGate({ gateConfig, onSubmitName }) {
       return;
     }
 
-    const result = onSubmitName(trimmed);
-    if (!result.verified) {
-      setErrorMessage(result.message);
+    setSubmitting(true);
+    try {
+      const result = await onSubmitName(trimmed);
+      if (!result?.verified) {
+        setErrorMessage(result?.message || gateConfig.rejectionMessage);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -59,9 +75,10 @@ export default function NameGate({ gateConfig, onSubmitName }) {
 
           <button
             type="submit"
-            className="min-h-[44px] w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+            disabled={submitting}
+            className="min-h-[44px] w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-60"
           >
-            {gateConfig.buttonLabel}
+            {submitting ? 'Checking...' : gateConfig.buttonLabel}
           </button>
         </form>
       </div>

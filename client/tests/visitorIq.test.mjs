@@ -195,6 +195,21 @@ describe('Themes & Per-User SQLite Analytics', () => {
       },
     });
 
+    await invokeHandler(handler, {
+      method: 'POST',
+      url: '/api/visitoriq/events',
+      headers: { 'content-type': 'application/json' },
+      body: {
+        sessionId: 'sess-bad-1',
+        username: '',
+        eventType: 'invalid_login',
+        timestamp: new Date().toISOString(),
+        elapsedSeconds: 0,
+        metadata: { attemptedUsername: 'Stranger' },
+        environment: mobileEnv,
+      },
+    });
+
     const loginRes = await invokeHandler(handler, {
       method: 'POST',
       url: '/api/visitoriq/admin/login',
@@ -203,6 +218,20 @@ describe('Themes & Per-User SQLite Analytics', () => {
     });
     assert.equal(loginRes.status, 200);
     const cookiePair = loginRes.headers['set-cookie'].split(';')[0];
+
+    const overviewRes = await invokeHandler(handler, {
+      method: 'GET',
+      url: '/api/visitoriq/admin/overview',
+      headers: { cookie: cookiePair },
+    });
+    assert.equal(overviewRes.status, 200);
+    assert.equal(overviewRes.json.summary.invalidLoginCount, 1);
+    assert.equal(
+      overviewRes.json.invalidLoginAttempts[0].attemptedUsername,
+      'Stranger'
+    );
+    assert.equal(overviewRes.json.invalidLoginAttempts[0].device, 'Mobile');
+    assert.equal(overviewRes.json.invalidUsernames[0].label, 'Stranger');
 
     const usersRes = await invokeHandler(handler, {
       method: 'GET',
@@ -232,5 +261,54 @@ describe('Themes & Per-User SQLite Analytics', () => {
     );
     assert.equal(detailRes.json.buttonsClicked[0].pcCount, 1);
     assert.equal(detailRes.json.sessions.length, 2);
+
+    // Timed user lock & unlock
+    const lockRes = await invokeHandler(handler, {
+      method: 'POST',
+      url: '/api/visitoriq/admin/users/Jinwoo/lock',
+      headers: { 'content-type': 'application/json', cookie: cookiePair },
+      body: { minutes: 10, reason: 'Take a short break' },
+    });
+    assert.equal(lockRes.status, 200);
+    assert.equal(lockRes.json.lockStatus.locked, true);
+    assert.ok(lockRes.json.lockStatus.remainingSeconds > 0);
+
+    const lockedState = await invokeHandler(handler, {
+      method: 'GET',
+      url: '/api/visitoriq/user-state?username=Jinwoo',
+    });
+    assert.equal(lockedState.status, 200);
+    assert.equal(lockedState.json.lock.locked, true);
+    assert.equal(lockedState.json.lock.reason, 'Take a short break');
+
+    const unlockRes = await invokeHandler(handler, {
+      method: 'POST',
+      url: '/api/visitoriq/admin/users/Jinwoo/unlock',
+      headers: { cookie: cookiePair },
+    });
+    assert.equal(unlockRes.status, 200);
+    assert.equal(unlockRes.json.lockStatus.locked, false);
+
+    // Live popup message delivery
+    const msgRes = await invokeHandler(handler, {
+      method: 'POST',
+      url: '/api/visitoriq/admin/messages',
+      headers: { 'content-type': 'application/json', cookie: cookiePair },
+      body: { targetUsername: 'Jinwoo', message: 'Hello live!' },
+    });
+    assert.equal(msgRes.status, 201);
+
+    const jinwooState = await invokeHandler(handler, {
+      method: 'GET',
+      url: '/api/visitoriq/user-state?username=Jinwoo',
+    });
+    assert.equal(jinwooState.json.messages.length, 1);
+    assert.equal(jinwooState.json.messages[0].message, 'Hello live!');
+
+    const hinataState = await invokeHandler(handler, {
+      method: 'GET',
+      url: '/api/visitoriq/user-state?username=Hinata',
+    });
+    assert.equal(hinataState.json.messages.length, 0);
   });
 });

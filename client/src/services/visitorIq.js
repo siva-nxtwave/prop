@@ -195,3 +195,47 @@ export function trackButtonClick(buttonLabel, metadata = {}) {
   if (!buttonLabel) return;
   trackVisitorEvent('button_click', { button: buttonLabel, ...metadata });
 }
+
+export function formatLockMessage(remainingSeconds, reason = '') {
+  if (typeof reason === 'string' && reason.trim()) {
+    return reason.trim();
+  }
+  if (typeof remainingSeconds === 'number' && remainingSeconds > 0) {
+    const mins = Math.floor(remainingSeconds / 60);
+    const secs = remainingSeconds % 60;
+    if (mins > 0) {
+      return `Access is temporarily locked for ${mins}m ${secs}s.`;
+    }
+    return `Access is temporarily locked for ${secs}s.`;
+  }
+  return 'Access is currently locked.';
+}
+
+export async function fetchUserState(username, { timeoutMs = 2500 } = {}) {
+  if (typeof window === 'undefined' || !username) return null;
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timerId = controller
+    ? window.setTimeout(() => controller.abort(), timeoutMs)
+    : null;
+
+  try {
+    const res = await fetch(
+      `${getApiBase()}/user-state?username=${encodeURIComponent(username)}`,
+      {
+        cache: 'no-store',
+        signal: controller?.signal,
+      }
+    );
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+    }
+  }
+}

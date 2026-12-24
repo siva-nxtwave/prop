@@ -40,8 +40,6 @@ export default function StorySection({ story, onNextSection }) {
         <div className="space-y-9 sm:space-y-12">
           {paragraphs.map((text, index) => {
             const isActive = activeIndex === index;
-            const isOpening = index === 0;
-            const isClosing = index === paragraphs.length - 1;
 
             return (
               <motion.article
@@ -57,8 +55,6 @@ export default function StorySection({ story, onNextSection }) {
                 onViewportEnter={() => setActiveIndex(index)}
                 onClick={() => setActiveIndex(index)}
                 className={`group relative cursor-default rounded-2xl px-5 py-6 transition duration-500 sm:px-8 sm:py-8 ${
-                  isOpening || isClosing ? 'border-l-2 border-l-gold/50' : ''
-                } ${
                   isActive
                     ? 'editorial-card-active'
                     : 'editorial-card hover:border-gold/30'
@@ -76,11 +72,7 @@ export default function StorySection({ story, onNextSection }) {
                 <span className="mb-2 block text-[11px] font-medium uppercase tracking-[0.22em] text-gold/70">
                   {String(index + 1).padStart(2, '0')}
                 </span>
-                <p
-                  className={`font-serif text-2xl font-light leading-relaxed text-warm/95 sm:text-[28px] sm:leading-[1.55] ${
-                    isClosing ? 'italic' : ''
-                  }`}
-                >
+                <p className="font-serif text-2xl font-light leading-relaxed text-warm/95 sm:text-[28px] sm:leading-[1.55]">
                   {text}
                 </p>
               </motion.article>

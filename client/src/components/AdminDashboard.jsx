@@ -8,12 +8,16 @@ import {
   Laptop,
   Lock,
   LogOut,
+  MessageSquare,
   MousePointerClick,
   RefreshCw,
+  Send,
   ServerCrash,
   Settings,
+  ShieldAlert,
   Smartphone,
   Trash2,
+  Unlock,
   User,
   Users,
 } from 'lucide-react';
@@ -45,6 +49,7 @@ function formatLocalTime(isoTimestamp) {
 function formatEventLabel(eventType) {
   const labels = {
     login: 'User Login',
+    invalid_login: 'Invalid Login Attempt',
     page_view: 'Page View',
     section_view: 'Page / Section Visited',
     button_click: 'Button Clicked',
@@ -176,6 +181,13 @@ export default function AdminDashboard() {
 
   const [overview, setOverview] = useState(null);
   const [events, setEvents] = useState([]);
+  const [liveMessages, setLiveMessages] = useState([]);
+  const [lockTargetUser, setLockTargetUser] = useState(ALLOWED_USERNAMES[0] || '');
+  const [lockMinutes, setLockMinutes] = useState('15');
+  const [lockReason, setLockReason] = useState('');
+  const [popupTargetUser, setPopupTargetUser] = useState('*');
+  const [popupText, setPopupText] = useState('');
+  const [sendingPopup, setSendingPopup] = useState(false);
   const [retentionDays, setRetentionDays] = useState(30);
   const [loadingData, setLoadingData] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -237,6 +249,7 @@ export default function AdminDashboard() {
           apiFetchJson(`/admin/users${usersQuery}`),
           apiFetchJson(`/admin/overview${query}`),
           apiFetchJson(`/admin/events${query}`),
+          apiFetchJson('/admin/messages'),
         ];
 
         const includeUserDetail = selectedUser && selectedUser !== 'all';
@@ -253,13 +266,14 @@ export default function AdminDashboard() {
         }
 
         const results = await Promise.all(requests);
-        const [usersRes, overviewRes, eventsRes] = results;
-        const userDetailRes = includeUserDetail ? results[3] : null;
+        const [usersRes, overviewRes, eventsRes, messagesRes] = results;
+        const userDetailRes = includeUserDetail ? results[4] : null;
         const settingsRes = !silent ? results[results.length - 1] : null;
 
         setUsersList(usersRes.users || []);
         setOverview(overviewRes);
         setEvents(eventsRes.events || []);
+        setLiveMessages(messagesRes.messages || []);
         setUserDetail(userDetailRes || null);
         setLastUpdated(new Date());
         if (settingsRes && typeof settingsRes.retentionDays === 'number') {
@@ -394,6 +408,84 @@ export default function AdminDashboard() {
       loadDashboardData();
     } catch (err) {
       setStatusMessage(err.message || 'Failed to delete records.');
+    }
+  };
+
+  const handleLockUser = async (username, minutesValue) => {
+    if (!username) return;
+    setStatusMessage('');
+    try {
+      const mins =
+        minutesValue === null ? null : Math.max(1, Number(minutesValue) || 1);
+      await apiFetchJson(
+        `/admin/users/${encodeURIComponent(username)}/lock`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            minutes: mins,
+            reason: lockReason.trim(),
+          }),
+        }
+      );
+      setStatusMessage(
+        mins
+          ? `Locked ${username} for ${mins} minute(s).`
+          : `Locked ${username} until manually unlocked.`
+      );
+      loadDashboardData({ silent: true });
+    } catch (err) {
+      setStatusMessage(err.message || 'Failed to lock user.');
+    }
+  };
+
+  const handleUnlockUser = async (username) => {
+    if (!username) return;
+    setStatusMessage('');
+    try {
+      await apiFetchJson(
+        `/admin/users/${encodeURIComponent(username)}/unlock`,
+        { method: 'POST' }
+      );
+      setStatusMessage(`Unlocked ${username}.`);
+      loadDashboardData({ silent: true });
+    } catch (err) {
+      setStatusMessage(err.message || 'Failed to unlock user.');
+    }
+  };
+
+  const handleSendLivePopup = async (event) => {
+    event.preventDefault();
+    if (!popupText.trim()) return;
+    setSendingPopup(true);
+    setStatusMessage('');
+    try {
+      await apiFetchJson('/admin/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetUsername: popupTargetUser || '*',
+          message: popupText.trim(),
+        }),
+      });
+      setPopupText('');
+      setStatusMessage(
+        `Live popup sent to ${popupTargetUser === '*' ? 'all users' : popupTargetUser}.`
+      );
+      loadDashboardData({ silent: true });
+    } catch (err) {
+      setStatusMessage(err.message || 'Failed to send live popup.');
+    } finally {
+      setSendingPopup(false);
+    }
+  };
+
+  const handleDeleteLiveMessage = async (id) => {
+    try {
+      await apiFetchJson(`/admin/messages/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      loadDashboardData({ silent: true });
+    } catch (err) {
+      setStatusMessage(err.message || 'Failed to delete message.');
     }
   };
 
@@ -553,6 +645,8 @@ export default function AdminDashboard() {
   const pagesVisited = activeData?.pagesVisited || [];
   const buttonsClicked = activeData?.buttonsClicked || [];
   const sessions = activeData?.sessions || [];
+  const invalidLoginAttempts = overview?.invalidLoginAttempts || [];
+  const invalidUsernames = overview?.invalidUsernames || [];
 
   return (
     <div className="min-h-[100dvh] bg-[#07080d] text-zinc-100">
@@ -683,15 +777,26 @@ export default function AdminDashboard() {
             {usersList.map((u) => {
               const isSelected =
                 selectedUser.toLowerCase() === u.username.toLowerCase();
+              const isLocked = Boolean(u.lockStatus?.locked);
+              const lockRemainingMins =
+                u.lockStatus?.remainingSeconds > 0
+                  ? Math.ceil(u.lockStatus.remainingSeconds / 60)
+                  : null;
               return (
                 <button
                   key={u.username}
                   type="button"
-                  onClick={() => setSelectedUser(u.username)}
+                  onClick={() => {
+                    setSelectedUser(u.username);
+                    setLockTargetUser(u.username);
+                    setPopupTargetUser(u.username);
+                  }}
                   className={`rounded-2xl border p-4 text-left transition ${
                     isSelected
                       ? 'border-amber-300/60 bg-amber-300/10'
-                      : 'border-white/10 bg-white/[0.02] hover:border-white/25'
+                      : isLocked
+                        ? 'border-rose-400/35 bg-rose-500/[0.06] hover:border-rose-400/60'
+                        : 'border-white/10 bg-white/[0.02] hover:border-white/25'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -699,9 +804,16 @@ export default function AdminDashboard() {
                       <User className="h-4 w-4 text-rose-300" />
                       <span>{u.username}</span>
                     </span>
-                    <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] text-zinc-300">
-                      {u.lastDevice}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {isLocked && (
+                        <span className="rounded-full border border-rose-400/40 bg-rose-500/20 px-2 py-0.5 text-[10px] font-medium text-rose-200">
+                          {lockRemainingMins ? `Locked ${lockRemainingMins}m` : 'Locked'}
+                        </span>
+                      )}
+                      <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] text-zinc-300">
+                        {u.lastDevice}
+                      </span>
+                    </div>
                   </div>
                   <p className="mt-2 text-[11px] text-zinc-400">
                     Last login:{' '}
@@ -716,6 +828,175 @@ export default function AdminDashboard() {
                 </button>
               );
             })}
+          </div>
+        </section>
+
+        {/* User Access Lock & Live Popup Controls */}
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-5">
+            <div className="mb-4 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-zinc-400">
+              <Lock className="h-4 w-4 text-rose-300" />
+              <span>Lock / Unlock User Access</span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
+                  Target User
+                </label>
+                <select
+                  value={lockTargetUser}
+                  onChange={(e) => setLockTargetUser(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-zinc-200"
+                >
+                  {usersList.map((u) => (
+                    <option key={u.username} value={u.username}>
+                      {u.username}{' '}
+                      {u.lockStatus?.locked ? '(Locked)' : '(Active)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
+                  Lock Duration (Minutes)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={43200}
+                  value={lockMinutes}
+                  onChange={(e) => setLockMinutes(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-zinc-200"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <input
+                type="text"
+                value={lockReason}
+                onChange={(e) => setLockReason(e.target.value)}
+                placeholder="Optional lock message shown to user"
+                maxLength={200}
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-zinc-200 placeholder:text-zinc-500"
+              />
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {[5, 15, 30, 60].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => handleLockUser(lockTargetUser, mins)}
+                  className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200 transition hover:bg-rose-500/20"
+                >
+                  Lock {mins}m
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => handleLockUser(lockTargetUser, Number(lockMinutes))}
+                className="rounded-xl bg-rose-500/80 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500"
+              >
+                Lock Custom ({lockMinutes || 1}m)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLockUser(lockTargetUser, null)}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-400/40 bg-rose-950/60 px-3 py-1.5 text-xs text-rose-200 transition hover:bg-rose-900/60"
+              >
+                <Lock className="h-3 w-3" />
+                <span>Lock Permanently</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleUnlockUser(lockTargetUser)}
+                className="ml-auto inline-flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <Unlock className="h-3 w-3" />
+                <span>Unlock</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-5">
+            <div className="mb-4 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-zinc-400">
+              <MessageSquare className="h-4 w-4 text-amber-300" />
+              <span>Send Live Popup Message</span>
+            </div>
+
+            <form onSubmit={handleSendLivePopup} className="space-y-3">
+              <div className="flex flex-wrap gap-3">
+                <div className="min-w-[160px] flex-1">
+                  <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
+                    Recipient
+                  </label>
+                  <select
+                    value={popupTargetUser}
+                    onChange={(e) => setPopupTargetUser(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-zinc-200"
+                  >
+                    <option value="*">All Users (*)</option>
+                    {usersList.map((u) => (
+                      <option key={u.username} value={u.username}>
+                        {u.username}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={popupText}
+                onChange={(e) => setPopupText(e.target.value)}
+                placeholder="Type a live popup message to display immediately on their screen..."
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-zinc-200 placeholder:text-zinc-500"
+              />
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-500">
+                  Appears live within ~1.5s while the user is online
+                </span>
+                <button
+                  type="submit"
+                  disabled={sendingPopup || !popupText.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-300 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{sendingPopup ? 'Sending...' : 'Send Live Popup'}</span>
+                </button>
+              </div>
+            </form>
+
+            {liveMessages.length > 0 && (
+              <div className="mt-4 max-h-28 space-y-1.5 overflow-y-auto border-t border-white/10 pt-3">
+                {liveMessages.slice(0, 8).map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-black/30 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span className="truncate text-zinc-300">
+                      <strong className="text-amber-200">
+                        {m.targetUsername === '*' ? 'All' : m.targetUsername}:
+                      </strong>{' '}
+                      {m.message}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLiveMessage(m.id)}
+                      aria-label="Delete sent popup message"
+                      className="shrink-0 text-zinc-500 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -756,6 +1037,7 @@ export default function AdminDashboard() {
               >
                 <option value="all">All Events</option>
                 <option value="login">Logins</option>
+                <option value="invalid_login">Invalid Login Attempts</option>
                 <option value="page_view">Page Views</option>
                 <option value="section_view">Pages / Sections Visited</option>
                 <option value="button_click">Buttons Clicked</option>
@@ -786,7 +1068,7 @@ export default function AdminDashboard() {
         </section>
 
         {/* Summary KPIs */}
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Last Login</span>
@@ -799,6 +1081,21 @@ export default function AdminDashboard() {
             </p>
             <p className="mt-1 text-[11px] text-zinc-500">
               Total logins: {summary.totalLogins ?? 0}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-rose-400/20 bg-rose-500/[0.05] p-5">
+            <div className="flex items-center justify-between text-xs text-rose-200">
+              <span>Invalid Logins</span>
+              <ShieldAlert className="h-4 w-4 text-rose-300" />
+            </div>
+            <p className="mt-3 text-3xl font-semibold text-rose-100">
+              {overview?.summary?.invalidLoginCount ?? 0}
+            </p>
+            <p className="mt-1 truncate text-[11px] text-rose-200/70">
+              {invalidLoginAttempts[0]
+                ? `Last: ${invalidLoginAttempts[0].attemptedUsername}`
+                : 'None recorded'}
             </p>
           </div>
 
@@ -853,6 +1150,64 @@ export default function AdminDashboard() {
               Returning sessions: {summary.returningSessions ?? 0}
             </p>
           </div>
+        </section>
+
+        {/* Invalid Login Attempts */}
+        <section className="grid gap-4 lg:grid-cols-3">
+          <div className="rounded-2xl border border-rose-400/20 bg-rose-500/[0.04] p-5 lg:col-span-2">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-rose-200">
+                <ShieldAlert className="h-4 w-4 text-rose-300" />
+                <span>Invalid Login Attempts ({invalidLoginAttempts.length})</span>
+              </div>
+            </div>
+            {invalidLoginAttempts.length === 0 ? (
+              <p className="text-xs text-zinc-500">
+                No invalid login attempts recorded.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-zinc-400">
+                      <th className="pb-2 font-medium">Attempted Username</th>
+                      <th className="pb-2 font-medium">Local Time</th>
+                      <th className="pb-2 font-medium">Device / OS / Browser</th>
+                      <th className="pb-2 font-medium">Screen</th>
+                      <th className="pb-2 font-medium">Location</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05] text-zinc-300">
+                    {invalidLoginAttempts.slice(0, 50).map((attempt) => (
+                      <tr key={attempt.id}>
+                        <td className="py-2 pr-3 font-medium text-rose-200">
+                          {attempt.attemptedUsername}
+                        </td>
+                        <td className="whitespace-nowrap py-2 pr-3 text-zinc-400">
+                          {formatLocalTime(attempt.timestamp)}
+                        </td>
+                        <td className="whitespace-nowrap py-2 pr-3 text-zinc-300">
+                          {attempt.device} · {attempt.os} · {attempt.browser}
+                        </td>
+                        <td className="whitespace-nowrap py-2 pr-3 text-zinc-400">
+                          {attempt.screen}
+                        </td>
+                        <td className="whitespace-nowrap py-2 text-zinc-400">
+                          {attempt.location}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <DistributionCard
+            title="Attempted Invalid Usernames"
+            icon={ShieldAlert}
+            items={invalidUsernames}
+          />
         </section>
 
         {/* Pages Visited with Mobile vs PC & Buttons Clicked */}
